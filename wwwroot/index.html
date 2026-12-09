@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <title>Game Portal - Lab 8 & ASM 2</title>
+    <style>
+        body { font-family: Arial, sans-serif; background: #121212; color: #fff; margin: 0; padding: 20px; }
+        .container { max-width: 950px; margin: auto; background: #1e1e1e; padding: 20px; border-radius: 8px; box-shadow: 0 4px 10px rgba(0,0,0,0.5); }
+        h1, h2, h3 { color: #4CAF50; }
+        input, button, select { width: 100%; padding: 10px; margin: 8px 0; background: #2d2d2d; border: 1px solid #444; color: #fff; border-radius: 4px; box-sizing: border-box; }
+        button { background: #4CAF50; cursor: pointer; font-weight: bold; }
+        button:hover { background: #45a049; }
+        .card { background: #252525; padding: 15px; margin-bottom: 15px; border-radius: 6px; }
+        .hidden { display: none; }
+        table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+        th, td { border: 1px solid #444; padding: 8px; text-align: left; }
+        th { background: #333; }
+        .nav-btn { display: inline-block; width: auto; padding: 8px 15px; margin-right: 5px; background: #333; }
+        .nav-btn.active { background: #4CAF50; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Game Portal (Lab 8 & ASM 2)</h1>
+        
+        <!-- Auth Section -->
+        <div id="auth-section" class="card">
+            <h2>Đăng Nhập / Đăng Ký</h2>
+            <input type="text" id="username" placeholder="Tên đăng nhập (ví dụ: player01 hoặc admin)">
+            <input type="password" id="password" placeholder="Mật khẩu">
+            <button onclick="login()">Đăng Nhập</button>
+            <button onclick="register()" style="background: #2196F3;">Đăng Ký</button>
+            <p id="auth-msg"></p>
+        </div>
+
+        <!-- Dashboard Section -->
+        <div id="dashboard-section" class="card hidden">
+            <div style="margin-bottom: 15px; border-bottom: 1px solid #444; padding-bottom: 10px;">
+                <button class="nav-btn active" onclick="switchTab('game', event)">Game & Nhân Vật</button>
+                <button class="nav-btn" onclick="switchTab('topup', event)">Nạp Tiền (Giả Lập)</button>
+                <button id="admin-tab-btn" class="nav-btn hidden" onclick="switchTab('admin', event)" style="background: #ff9800; color: #000;">Trang Quản Trị (Admin)</button>
+                <button class="nav-btn" onclick="logout()" style="background: #f44336; float: right;">Đăng Xuất</button>
+            </div>
+
+            <div style="background: #2a2a2a; padding: 10px; border-radius: 4px; margin-bottom: 15px;">
+                Xin chào: <span id="lbl-user" style="font-weight:bold; color:#4CAF50;"></span> | Số dư: <span id="lbl-balance" style="color:gold;">0</span> Xu | Mã TK: <code id="lbl-code" style="background:#333; padding:4px; color: #00bcd4;"></code>
+            </div>
+
+            <!-- Tab Game -->
+            <div id="tab-game">
+                <h3>Tạo Nhân Vật Mới</h3>
+                <select id="select-classes"></select>
+                <input type="text" id="char-name" placeholder="Tên nhân vật (2-50 ký tự)">
+                <button onclick="createCharacter()">Tạo Nhân Vật</button>
+
+                <h3>Nhân Vật Của Bạn</h3>
+                <table>
+                    <thead>
+                        <tr><th>Tên</th><th>Lớp</th><th>Cấp</th><th>HP</th><th>Công</th><th>Thủ</th><th>Hành động</th></tr>
+                    </thead>
+                    <tbody id="char-table-body"></tbody>
+                </table>
+            </div>
+
+            <!-- Tab Topup -->
+            <div id="tab-topup" class="hidden">
+                <h3>Chọn Gói Nạp Tiền</h3>
+                <div id="packages-container" style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;"></div>
+
+                <h3>Lịch Sử Đơn Nạp Của Bạn</h3>
+                <table>
+                    <thead>
+                        <tr><th>ID</th><th>Gói</th><th>Số Tiền</th><th>Nhận Xu</th><th>Nội Dung CK</th><th>Trạng Thái</th><th>Thao Tác</th></tr>
+                    </thead>
+                    <tbody id="topup-table-body"></tbody>
+                </table>
+            </div>
+
+            <!-- Tab Admin -->
+            <div id="tab-admin" class="hidden">
+                <h3>Quản Trị Duyệt Đơn Nạp (Admin)</h3>
+                <table>
+                    <thead>
+                        <tr><th>ID</th><th>Người Nạp</th><th>Gói</th><th>Số Tiền</th><th>Xu</th><th>Nội Dung CK</th><th>Trạng Thái</th><th>Thao Tác</th></tr>
+                    </thead>
+                    <tbody id="admin-topup-table-body"></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const API_URL = "http://localhost:5099/api";
+        let token = localStorage.getItem("token") || "";
+        let userRole = "";
+
+        function checkAuth() {
+            if (token) {
+                document.getElementById("auth-section").classList.add("hidden");
+                document.getElementById("dashboard-section").classList.remove("hidden");
+                loadData();
+            } else {
+                document.getElementById("auth-section").classList.remove("hidden");
+                document.getElementById("dashboard-section").classList.add("hidden");
+            }
+        }
+
+        function switchTab(tab, evt) {
+            document.querySelectorAll('.nav-btn').forEach(b => {
+                if(b.style.background !== 'rgb(244, 67, 54)' && b.id !== 'admin-tab-btn') b.classList.remove('active');
+            });
+            document.getElementById('tab-game').classList.add('hidden');
+            document.getElementById('tab-topup').classList.add('hidden');
+            document.getElementById('tab-admin').classList.add('hidden');
+
+            if (tab === 'game') {
+                document.getElementById('tab-game').classList.remove('hidden');
+                evt.target.classList.add('active');
+            } else if (tab === 'topup') {
+                document.getElementById('tab-topup').classList.remove('hidden');
+                evt.target.classList.add('active');
+                loadTopupData();
+            } else if (tab === 'admin') {
+                document.getElementById('tab-admin').classList.remove('hidden');
+                evt.target.classList.add('active');
+                loadAdminTopupData();
+            }
+        }
+
+        async function login() {
+            const u = document.getElementById("username").value;
+            const p = document.getElementById("password").value;
+            const res = await fetch(`${API_URL}/auth/login`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ username: u, password: p })
+            });
+            const data = await res.json();
+            if (res.ok) {
+                token = data.token;
+                userRole = data.role;
+                localStorage.setItem("token", token);
+                localStorage.setItem("role", userRole);
+                checkAuth();
+            } else {
+                document.getElementById("auth-msg").innerText = data.message || "Lỗi đăng nhập";
+            }
+        }
+
+        async function register() {
+            const u = document.getElementById("username").value;
+            const p = document.getElementById("password").value;
+            const res = await fetch(`${API_URL}/auth/register`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ username: u, password: p })
+            });
+            const data = await res.json();
+            if (res.ok) {
+                alert("Đăng ký thành công! Hãy đăng nhập.");
+            } else {
+                alert(data.message || "Lỗi đăng ký");
+            }
+        }
+
+        function logout() {
+            localStorage.removeItem("token");
+            localStorage.removeItem("role");
+            token = "";
+            userRole = "";
+            checkAuth();
+        }
+
+        async function loadData() {
+            const meRes = await fetch(`${API_URL}/accounts/me`, { headers: { "Authorization": `Bearer ${token}` } });
+            if (meRes.ok) {
+                const me = await meRes.json();
+                userRole = me.role;
+                document.getElementById("lbl-user").innerText = `${me.username} (${me.role})`;
+                document.getElementById("lbl-balance").innerText = me.balance;
+                document.getElementById("lbl-code").innerText = me.accountCode;
+
+                if (me.role === 'Admin') {
+                    document.getElementById("admin-tab-btn").classList.remove("hidden");
+                } else {
+                    document.getElementById("admin-tab-btn").classList.add("hidden");
+                }
+            }
+
+            const clsRes = await fetch(`${API_URL}/classes`);
+            if (clsRes.ok) {
+                const classes = await clsRes.json();
+                const sel = document.getElementById("select-classes");
+                sel.innerHTML = "";
+                classes.forEach(c => {
+                    sel.innerHTML += `<option value="${c.id}">${c.name} (Base HP: ${c.baseHp}, ATK: ${c.baseAttack})</option>`;
+                });
+            }
+
+            loadCharacters();
+        }
+
+        async function loadCharacters() {
+            const charRes = await fetch(`${API_URL}/characters`, { headers: { "Authorization": `Bearer ${token}` } });
+            if (charRes.ok) {
+                const chars = await charRes.json();
+                const tbody = document.getElementById("char-table-body");
+                tbody.innerHTML = "";
+                chars.forEach(c => {
+                    tbody.innerHTML += `<tr>
+                        <td>${c.name}</td>
+                        <td>${c.className}</td>
+                        <td>${c.level}</td>
+                        <td>${c.hp}</td>
+                        <td>${c.attack}</td>
+                        <td>${c.defense}</td>
+                        <td><button onclick="levelUp(${c.id})" style="padding:4px 8px;">Thăng cấp</button></td>
+                    </tr>`;
+                });
+            }
+        }
+
+        async function createCharacter() {
+            const name = document.getElementById("char-name").value;
+            const classId = parseInt(document.getElementById("select-classes").value);
+            const res = await fetch(`${API_URL}/characters`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json", "Authorization": `Bearer ${token}` },
+                body: JSON.stringify({ name, classId })
+            });
+            if (res.ok) {
+                document.getElementById("char-name").value = "";
+                loadCharacters();
+            } else {
+                const err = await res.json();
+                alert(err.message || "Lỗi tạo nhân vật");
+            }
+        }
+
+        async function levelUp(id) {
+            const res = await fetch(`${API_URL}/characters/${id}/level-up`, {
+                method: "POST",
+                headers: { "Authorization": `Bearer ${token}` }
+            });
+            if (res.ok) {
+                loadCharacters();
+            } else {
+                const err = await res.json();
+                alert(err.message || "Lỗi thăng cấp");
+            }
+        }
+
+        async function loadTopupData() {
+            const pkgRes = await fetch(`${API_URL}/topup-packages`);
+            if (pkgRes.ok) {
+                const pkgs = await pkgRes.json();
+                const container = document.getElementById("packages-container");
+                container.innerHTML = "";
+                pkgs.forEach(pkg => {
+                    container.innerHTML += `<div style="background: #2d2d2d; padding: 10px; border-radius: 4px;">
+                        <h4>${pkg.name}</h4>
+                        <p>Giá: ${pkg.price.toLocaleString()} VNĐ</p>
+                        <p>Nhận: <b>${pkg.totalXu} Xu</b> (${pkg.xu} + ${pkg.bonusXu} bonus)</p>
+                        <button onclick="createTopupOrder(${pkg.id})">Nạp Ngay</button>
+                    </div>`;
+                });
+            }
+
+            const ordRes = await fetch(`${API_URL}/topups`, { headers: { "Authorization": `Bearer ${token}` } });
+            if (ordRes.ok) {
+                const orders = await ordRes.json();
+                const tbody = document.getElementById("topup-table-body");
+                tbody.innerHTML = "";
+                orders.forEach(o => {
+                    let cancelBtn = o.status === 'Pending' ? `<button onclick="cancelOrder(${o.id})" style="background:#f44336; padding:4px;">Hủy</button>` : '';
+                    tbody.innerHTML += `<tr>
+                        <td>${o.id}</td>
+                        <td>${o.packageName}</td>
+                        <td>${o.amount.toLocaleString()} ₫</td>
+                        <td>${o.xuReceived} Xu</td>
+                        <td><code>${o.transferContent}</code></td>
+                        <td><b>${o.status}</b></td>
+                        <td>${cancelBtn}</td>
+                    </tr>`;
+                });
+            }
+        }
+
+        async function loadAdminTopupData() {
+            const res = await fetch(`${API_URL}/admin/topups`, { headers: { "Authorization": `Bearer ${token}` } });
+            if (res.ok) {
+                const orders = await res.json();
+                const tbody = document.getElementById("admin-topup-table-body");
+                tbody.innerHTML = "";
+                orders.forEach(o => {
+                    let actions = '';
+                    if (o.status === 'Pending') {
+                        actions = `<button onclick="approveOrder(${o.id})" style="background:#4CAF50; padding:4px; margin-bottom:4px;">Duyệt</button>
+                                   <button onclick="rejectOrder(${o.id})" style="background:#f44336; padding:4px;">Từ chối</button>`;
+                    } else {
+                        actions = `<span>Đã xử lý</span>`;
+                    }
+                    tbody.innerHTML += `<tr>
+                        <td>${o.id}</td>
+                        <td>${o.username} (<code>${o.accountCode}</code>)</td>
+                        <td>${o.packageName}</td>
+                        <td>${o.amount.toLocaleString()} ₫</td>
+                        <td>${o.xuReceived} Xu</td>
+                        <td><code>${o.transferContent}</code></td>
+                        <td><b>${o.status}</b><br><small>${o.note || ''}</small></td>
+                        <td>${actions}</td>
+                    </tr>`;
+                });
+            } else {
+                alert("Bạn không có quyền truy cập trang quản trị!");
+            }
+        }
+
+        async function approveOrder(id) {
+            if (!confirm("Xác nhận duyệt đơn nạp này và cộng Xu cho người chơi?")) return;
+            const res = await fetch(`${API_URL}/admin/topups/${id}/approve`, {
+                method: "PUT",
+                headers: { "Authorization": `Bearer ${token}` }
+            });
+            if (res.ok) {
+                alert("Đã duyệt đơn thành công!");
+                loadAdminTopupData();
+            } else {
+                const err = await res.json();
+                alert(err.message || "Lỗi duyệt đơn");
+            }
+        }
+
+        async function rejectOrder(id) {
+            const note = prompt("Nhập lý do từ chối đơn nạp:");
+            if (!note) return;
+            const res = await fetch(`${API_URL}/admin/topups/${id}/reject`, {
+                method: "PUT",
+                headers: { "Content-Type": "application/json", "Authorization": `Bearer ${token}` },
+                body: JSON.stringify({ note })
+            });
+            if (res.ok) {
+                alert("Đã từ chối đơn!");
+                loadAdminTopupData();
+            } else {
+                const err = await res.json();
+                alert(err.message || "Lỗi từ chối đơn");
+            }
+        }
+
+        async function createTopupOrder(packageId) {
+            const res = await fetch(`${API_URL}/topups`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json", "Authorization": `Bearer ${token}` },
+                body: JSON.stringify({ packageId })
+            });
+            const data = await res.json();
+            if (res.ok) {
+                alert(`Tạo đơn nạp thành công! Vui lòng chuyển khoản số tiền ${data.amount.toLocaleString()} ₫ với nội dung: ${data.transferContent}`);
+                loadTopupData();
+                loadData();
+            } else {
+                alert(data.message || "Lỗi tạo đơn nạp");
+            }
+        }
+
+        async function cancelOrder(id) {
+            if (!confirm("Bạn có chắc muốn hủy đơn nạp này?")) return;
+            const res = await fetch(`${API_URL}/topups/${id}/cancel`, {
+                method: "PUT",
+                headers: { "Authorization": `Bearer ${token}` }
+            });
+            if (res.ok) {
+                loadTopupData();
+            } else {
+                const err = await res.json();
+                alert(err.message || "Không thể hủy đơn");
+            }
+        }
+
+        checkAuth();
+    </script>
+</body>
+</html>
